@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.next/
+coverage/
+artifacts/
+cache/
+typechain-types/
+storage/
+*.log
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+blockchain/deployments/*.json
+!blockchain/deployments/.gitkeep
