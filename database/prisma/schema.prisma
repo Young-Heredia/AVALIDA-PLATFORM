@@ -1,0 +1,599 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  CLOSED
+}
+
+enum WalletStatus {
+  ACTIVE
+  REVOKED
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum HiringStatus {
+  REQUESTED
+  ACCEPTED
+  CANCELLED
+  COMPLETED
+}
+
+enum EvaluationOutcome {
+  PENDING
+  SATISFACTORY
+  NOT_SUITABLE
+  FRAUD_ALLEGED
+}
+
+enum DisputeStatus {
+  OPEN
+  IN_REVIEW
+  RESOLVED
+}
+
+enum ChainTxStatus {
+  CREATED
+  SUBMITTED
+  PENDING
+  INCLUDED
+  CONFIRMED
+  FINALIZED
+  FAILED
+  REVERTED
+  DROPPED
+  REPLACED
+  ORPHANED
+}
+
+enum EventProcessingStatus {
+  OBSERVED
+  WAITING_CONFIRMATIONS
+  APPLIED
+  ORPHANED
+  RECONCILE
+  FAILED
+}
+
+model User {
+  id            String     @id @default(cuid())
+  displayName   String
+  email         String?
+  status        UserStatus @default(ACTIVE)
+  simulated     Boolean    @default(false)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+  identities    UserIdentity[]
+  roles         UserRole[]
+  profile       ProfessionalProfile?
+  employer      EmployerProfile?
+  wallets       Wallet[]
+  activeWallet  ActiveWallet?
+  challenges    WalletChallenge[]
+  sessions      UserSession[]
+  oauthStates   OAuthTransaction[]
+  curriculums   Curriculum[]
+  certifications CertificationProcess[]
+  invitationsSent     GuarantorInvitation[] @relation("Inviter")
+  invitationsReceived GuarantorInvitation[] @relation("Invitee")
+  hiringAsEmployer    HiringProcess[]       @relation("EmployerHiring")
+  evaluationsAuthored ProfessionalEvaluation[] @relation("Evaluator")
+  disputesAssigned    Dispute[]             @relation("AssignedArbitrator")
+  notifications       Notification[]
+  auditLogs           AuditLog[]
+  securityEvents      SecurityEvent[]
+
+  @@index([email])
+  @@index([status])
+}
+
+model UserIdentity {
+  id           String   @id @default(cuid())
+  userId       String
+  provider     String
+  issuer       String
+  subject      String
+  simulated    Boolean  @default(false)
+  email        String?
+  givenName    String?
+  familyName   String?
+  documentHash String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, issuer, subject])
+  @@index([userId])
+}
+
+model Role {
+  id          String     @id @default(cuid())
+  code        String     @unique
+  description String
+  users       UserRole[]
+}
+
+model UserRole {
+  userId     String
+  roleId     String
+  assignedAt DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+}
+
+model UserSession {
+  id               String    @id @default(cuid())
+  userId           String
+  refreshTokenHash String    @unique
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  userAgent        String?   @db.VarChar(255)
+  ipAddress        String?   @db.VarChar(64)
+  createdAt        DateTime  @default(now())
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model OAuthTransaction {
+  id           String    @id @default(cuid())
+  userId       String?
+  state        String    @unique
+  nonce        String
+  codeVerifier String
+  expiresAt    DateTime
+  consumedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  user         User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([expiresAt])
+}
+
+model Wallet {
+  id         String       @id @default(cuid())
+  userId     String
+  address    String
+  chainId    Int
+  status     WalletStatus @default(ACTIVE)
+  linkedAt   DateTime     @default(now())
+  revokedAt  DateTime?
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeSlot ActiveWallet?
+
+  @@index([userId])
+  @@index([address])
+}
+
+model ActiveWallet {
+  address  String @id
+  userId   String @unique
+  walletId String @unique
+  chainId  Int
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  wallet   Wallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
+}
+
+model WalletChallenge {
+  id        String    @id @default(cuid())
+  userId    String
+  address   String
+  chainId   Int
+  nonce     String
+  message   String    @db.Text
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, usedAt])
+  @@index([nonce])
+}
+
+model ProfessionalProfile {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  headline         String?
+  summary          String?  @db.Text
+  country          String?  @default("Bolivia")
+  department       String?
+  city             String?
+  publicContact    String?
+  salaryExpectation Decimal? @db.Decimal(12, 2)
+  salaryCurrency   String?  @default("BOB")
+  availability     String?
+  workMode         String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  education        Education[]
+  experiences      WorkExperience[]
+  skills           ProfessionalSkill[]
+  certificates     ProfessionalCertificate[]
+  languages        LanguageSkill[]
+}
+
+model Education {
+  id          String    @id @default(cuid())
+  profileId   String
+  institution String
+  degree      String
+  field       String?
+  startDate   DateTime?
+  endDate     DateTime?
+  status      String
+  profile     ProfessionalProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+}
+
+model WorkExperience {
+  id           String    @id @default(cuid())
+  profileId    String
+  company      String
+  role         String
+  description  String?   @db.Text
+  startDate    DateTime?
+  endDate      DateTime?
+  profile      ProfessionalProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+}
+
+model Skill {
+  id          String              @id @default(cuid())
+  category    String
+  name        String
+  profiles    ProfessionalSkill[]
+
+  @@unique([category, name])
+}
+
+model ProfessionalSkill {
+  id        String   @id @default(cuid())
+  profileId String
+  skillId   String
+  level     String
+  years     Int      @default(0)
+  profile   ProfessionalProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  skill     Skill    @relation(fields: [skillId], references: [id])
+
+  @@unique([profileId, skillId])
+}
+
+model ProfessionalCertificate {
+  id           String    @id @default(cuid())
+  profileId    String
+  name         String
+  issuer       String
+  issuedAt     DateTime?
+  expiresAt    DateTime?
+  verification String?
+  profile      ProfessionalProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@index([profileId])
+}
+
+model LanguageSkill {
+  id        String @id @default(cuid())
+  profileId String
+  language  String
+  level     String
+  profile   ProfessionalProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+
+  @@unique([profileId, language])
+}
+
+model Curriculum {
+  id        String   @id @default(cuid())
+  ownerId   String
+  title     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  owner     User     @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  versions  CurriculumVersion[]
+
+  @@index([ownerId])
+}
+
+model CurriculumVersion {
+  id             String   @id @default(cuid())
+  curriculumId   String
+  versionNumber  Int
+  canonicalJson  Json
+  sha256         String   @db.Char(64)
+  createdAt      DateTime @default(now())
+  curriculum     Curriculum @relation(fields: [curriculumId], references: [id], onDelete: Cascade)
+  certifications CertificationProcess[]
+  documents      CurriculumDocument[]
+
+  @@unique([curriculumId, versionNumber])
+  @@index([sha256])
+}
+
+model CurriculumDocument {
+  id          String   @id @default(cuid())
+  versionId   String
+  fileName    String
+  storageKey  String   @unique
+  mimeType    String
+  sizeBytes   Int
+  sha256      String   @db.Char(64)
+  createdAt   DateTime @default(now())
+  version     CurriculumVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+
+  @@index([versionId])
+}
+
+model CertificationProcess {
+  id                  String   @id @default(cuid())
+  applicantId         String
+  curriculumVersionId String
+  chainProcessId      BigInt?
+  chainId             Int?
+  status              String   @default("DRAFT")
+  /// Wei exacto. MySQL DECIMAL admite como máximo 65 dígitos; el rango cubre
+  /// cualquier depósito real (el suministro de ETH cabe en ~27 dígitos).
+  depositWei          Decimal  @db.Decimal(65, 0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  version             CurriculumVersion @relation(fields: [curriculumVersionId], references: [id])
+  applicant           User @relation(fields: [applicantId], references: [id])
+  invitations         GuarantorInvitation[]
+  declarations        GuarantorDeclaration[]
+  hiring              HiringProcess[]
+  projection          ChainProcessProjection?
+
+  @@index([applicantId, status])
+  @@index([chainProcessId])
+}
+
+model GuarantorInvitation {
+  id             String           @id @default(cuid())
+  processId      String
+  inviterId      String
+  inviteeId      String
+  status         InvitationStatus @default(PENDING)
+  expiresAt      DateTime
+  respondedAt    DateTime?
+  createdAt      DateTime         @default(now())
+  process        CertificationProcess @relation(fields: [processId], references: [id], onDelete: Cascade)
+  inviter        User             @relation("Inviter", fields: [inviterId], references: [id])
+  invitee        User             @relation("Invitee", fields: [inviteeId], references: [id])
+
+  @@unique([processId, inviteeId])
+  @@index([inviteeId, status])
+}
+
+model GuarantorDeclaration {
+  id             String   @id @default(cuid())
+  processId      String
+  guarantorId    String
+  skillIds       Json
+  statementHash  String   @db.VarChar(66)
+  signature      String?  @db.Text
+  createdAt      DateTime @default(now())
+  process        CertificationProcess @relation(fields: [processId], references: [id], onDelete: Cascade)
+
+  @@unique([processId, guarantorId])
+}
+
+model Company {
+  id          String   @id @default(cuid())
+  name        String
+  taxId       String?  @unique
+  description String?  @db.Text
+  website     String?
+  verified    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  members     EmployerProfile[]
+}
+
+model EmployerProfile {
+  id        String  @id @default(cuid())
+  userId    String  @unique
+  companyId String
+  jobTitle  String?
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company   Company @relation(fields: [companyId], references: [id])
+}
+
+model HiringProcess {
+  id               String       @id @default(cuid())
+  certificationId  String
+  employerId       String
+  chainProcessId   BigInt?
+  status           HiringStatus @default(REQUESTED)
+  evaluationEndsAt DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  certification    CertificationProcess @relation(fields: [certificationId], references: [id])
+  employer         User         @relation("EmployerHiring", fields: [employerId], references: [id])
+  evaluations      ProfessionalEvaluation[]
+
+  @@index([employerId, status])
+  @@index([certificationId])
+}
+
+model ProfessionalEvaluation {
+  id          String            @id @default(cuid())
+  hiringId    String
+  evaluatorId String
+  outcome     EvaluationOutcome @default(PENDING)
+  summary     String?           @db.Text
+  evidenceHash String?          @db.VarChar(66)
+  createdAt   DateTime          @default(now())
+  hiring      HiringProcess     @relation(fields: [hiringId], references: [id], onDelete: Cascade)
+  evaluator   User              @relation("Evaluator", fields: [evaluatorId], references: [id])
+  evidence    EvaluationEvidence[]
+  dispute     Dispute?
+
+  @@index([hiringId])
+}
+
+model EvaluationEvidence {
+  id           String   @id @default(cuid())
+  evaluationId String
+  storageKey   String
+  sha256       String   @db.Char(64)
+  description  String?
+  createdAt    DateTime @default(now())
+  evaluation   ProfessionalEvaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+}
+
+model Dispute {
+  id            String        @id @default(cuid())
+  evaluationId  String        @unique
+  openerId      String
+  arbitratorId  String?
+  status        DisputeStatus @default(OPEN)
+  reason        String        @db.Text
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  evaluation    ProfessionalEvaluation @relation(fields: [evaluationId], references: [id])
+  arbitrator    User?         @relation("AssignedArbitrator", fields: [arbitratorId], references: [id])
+  evidence      DisputeEvidence[]
+  resolution    DisputeResolutionRecord?
+}
+
+model DisputeEvidence {
+  id          String   @id @default(cuid())
+  disputeId   String
+  storageKey  String
+  sha256      String   @db.Char(64)
+  description String?
+  createdAt   DateTime @default(now())
+  dispute     Dispute  @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+}
+
+model DisputeResolutionRecord {
+  id              String   @id @default(cuid())
+  disputeId       String   @unique
+  outcome         String
+  liabilityMask   Int
+  resolutionHash  String   @db.VarChar(66)
+  rationale       String   @db.Text
+  createdAt       DateTime @default(now())
+  dispute         Dispute  @relation(fields: [disputeId], references: [id], onDelete: Cascade)
+}
+
+model ChainProcessProjection {
+  id               String   @id @default(cuid())
+  certificationId  String   @unique
+  chainId          Int
+  chainProcessId   BigInt
+  state            String
+  documentHash     String   @db.VarChar(66)
+  applicantAddress String
+  confirmations    Int      @default(0)
+  lastTxHash       String?  @db.VarChar(66)
+  updatedAt        DateTime @updatedAt
+  certification    CertificationProcess @relation(fields: [certificationId], references: [id], onDelete: Cascade)
+
+  @@unique([chainId, chainProcessId])
+  @@index([state])
+}
+
+model BlockchainTransaction {
+  id               String        @id @default(cuid())
+  chainId          Int
+  transactionHash  String        @db.VarChar(66)
+  fromAddress      String
+  toAddress        String?
+  purpose          String
+  status           ChainTxStatus @default(SUBMITTED)
+  submittedAt      DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  userId           String?
+
+  @@unique([chainId, transactionHash])
+  @@index([status])
+  @@index([userId])
+}
+
+model BlockchainEvent {
+  id            String                @id @default(cuid())
+  chainId       Int
+  transactionHash String              @db.VarChar(66)
+  logIndex      Int
+  blockNumber   BigInt
+  blockHash     String                @db.VarChar(66)
+  contractAddress String              @db.VarChar(42)
+  eventName     String
+  payload       Json
+  status        EventProcessingStatus @default(OBSERVED)
+  createdAt     DateTime              @default(now())
+  processedAt   DateTime?
+
+  @@unique([chainId, transactionHash, logIndex])
+  @@index([blockNumber])
+  @@index([status])
+}
+
+model BlockchainSyncCheckpoint {
+  id              String   @id @default(cuid())
+  chainId         Int
+  contractAddress String   @db.VarChar(42)
+  lastBlock       BigInt   @default(0)
+  lastBlockHash   String?  @db.VarChar(66)
+  updatedAt       DateTime @updatedAt
+
+  @@unique([chainId, contractAddress])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  body      String   @db.Text
+  readAt    DateTime?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+}
+
+model SecurityEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  type      String
+  severity  String
+  message   String
+  metadata  Json?
+  createdAt DateTime @default(now())
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([type])
+}
